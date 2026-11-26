@@ -1,0 +1,71 @@
+diff --git a/src/desktop/app/XerahS.RegionCapture/UI/HiddenCursor.cs b/src/desktop/app/XerahS.RegionCapture/UI/HiddenCursor.cs
+new file mode 100644
+index 0000000..f7105d3
+--- /dev/null
++++ b/src/desktop/app/XerahS.RegionCapture/UI/HiddenCursor.cs
+@@ -0,0 +1,39 @@
++using Avalonia;
++using Avalonia.Input;
++using Avalonia.Media.Imaging;
++using Avalonia.Platform;
++
++namespace XerahS.RegionCapture.UI;
++
++/// <summary>
++/// Cursor used to hide the system pointer over the region capture overlay.
++/// On macOS, Avalonia.Native calls [NSCursor hide] every time StandardCursorType.None is applied (each time the
++/// pointer moves onto another element) but only one [NSCursor unhide] when a visible cursor returns. The hide count
++/// leaks and the pointer stays invisible after the overlay closes, so macOS uses a transparent bitmap cursor instead.
++/// </summary>
++internal static class HiddenCursor
++{
++    private const int Size = 16;
++
++    private static Cursor? _instance;
++
++    public static Cursor Instance => _instance ??= OperatingSystem.IsMacOS()
++        ? CreateTransparentCursor()
++        : new Cursor(StandardCursorType.None);
++
++    private static unsafe Cursor CreateTransparentCursor()
++    {
++        using var bitmap = new WriteableBitmap(
++            new PixelSize(Size, Size),
++            new Vector(96, 96),
++            PixelFormat.Bgra8888,
++            AlphaFormat.Premul);
++
++        using (ILockedFramebuffer framebuffer = bitmap.Lock())
++        {
++            new Span<byte>((void*)framebuffer.Address, framebuffer.RowBytes * Size).Clear();
++        }
++
++        return new Cursor(bitmap, new Avalonia.PixelPoint(0, 0));
++    }
++}
+diff --git a/src/desktop/app/XerahS.RegionCapture/UI/OverlayWindow.axaml.cs b/src/desktop/app/XerahS.RegionCapture/UI/OverlayWindow.axaml.cs
+index e605091..eb23989 100644
+--- a/src/desktop/app/XerahS.RegionCapture/UI/OverlayWindow.axaml.cs
++++ b/src/desktop/app/XerahS.RegionCapture/UI/OverlayWindow.axaml.cs
+@@ -370,7 +370,7 @@ private void InitializeThemeScope()
+ 
+     private void ApplySelectionCursorPolicy()
+     {
+-        var hiddenCursor = new Cursor(StandardCursorType.None);
++        var hiddenCursor = HiddenCursor.Instance;
+         Cursor = hiddenCursor;
+         _captureControl.Cursor = hiddenCursor;
+ 
+diff --git a/src/desktop/app/XerahS.RegionCapture/UI/RegionCaptureControl.cs b/src/desktop/app/XerahS.RegionCapture/UI/RegionCaptureControl.cs
+index 971670f..a5bde31 100644
+--- a/src/desktop/app/XerahS.RegionCapture/UI/RegionCaptureControl.cs
++++ b/src/desktop/app/XerahS.RegionCapture/UI/RegionCaptureControl.cs
+@@ -210,7 +210,7 @@ public RegionCaptureControl(MonitorInfo monitor, RegionCaptureOptions? options =
+ 
+         Focusable = true;
+         ClipToBounds = true;
+-        Cursor = new Cursor(StandardCursorType.None);
++        Cursor = HiddenCursor.Instance;
+ 
+         // Fix for hit testing: Ensure the control has a background to capture mouse events
+         // Use a near-transparent color (Alpha=1) instead of fully transparent to ensure
