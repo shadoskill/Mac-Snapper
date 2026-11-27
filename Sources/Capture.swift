@@ -71,23 +71,28 @@ final class CaptureController: ObservableObject {
                 recordingStart = start
                 isRecording = true
                 let global = localRect.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
-                overlay = RecordingOverlay(globalRect: global, screen: screen, start: start) { [weak self] in
-                    self?.stopRecording()
-                }
+                overlay = RecordingOverlay(globalRect: global, screen: screen, start: start,
+                                           onStop: { [weak self] in self?.stopRecording() },
+                                           onCancel: { [weak self] in self?.cancelRecording() })
             } catch {
                 HistoryStore.shared.flash("Recording failed: \(error.localizedDescription)")
             }
         }
     }
 
-    func stopRecording() {
+    func stopRecording() { endRecording(keep: true) }
+
+    /// Stops recording and throws the file away instead of adding it to the history.
+    func cancelRecording() { endRecording(keep: false) }
+
+    private func endRecording(keep: Bool) {
         guard let rec = recorder, !stopping else { return }
         stopping = true
         overlay?.close()
         overlay = nil
         Task {
             do { try await rec.stop() } catch {
-                HistoryStore.shared.flash("Recording error: \(error.localizedDescription)")
+                if keep { HistoryStore.shared.flash("Recording error: \(error.localizedDescription)") }
             }
             recorder = nil
             isRecording = false
@@ -95,7 +100,12 @@ final class CaptureController: ObservableObject {
             stopping = false
             if let file = pendingVideo {
                 pendingVideo = nil
-                finishCapture(name: file.name, url: file.url, kind: .video)
+                if keep {
+                    finishCapture(name: file.name, url: file.url, kind: .video)
+                } else {
+                    try? FileManager.default.removeItem(at: file.url)
+                    HistoryStore.shared.flash("Recording cancelled")
+                }
             }
         }
     }
@@ -220,7 +230,8 @@ final class RecordingOverlay {
     private let border: NSWindow
     private let panel: NSPanel
 
-    init(globalRect: CGRect, screen: NSScreen, start: Date, onStop: @escaping () -> Void) {
+    init(globalRect: CGRect, screen: NSScreen, start: Date,
+         onStop: @escaping () -> Void, onCancel: @escaping () -> Void) {
         border = NSWindow(contentRect: globalRect.insetBy(dx: -3, dy: -3), styleMask: .borderless,
                           backing: .buffered, defer: false)
         border.isOpaque = false
@@ -232,7 +243,7 @@ final class RecordingOverlay {
         border.contentView = BorderView()
         border.orderFrontRegardless()
 
-        let size = CGSize(width: 150, height: 38)
+        let size = CGSize(width: 196, height: 38)
         var origin = CGPoint(x: globalRect.midX - size.width / 2, y: globalRect.minY - size.height - 10)
         if origin.y < screen.visibleFrame.minY { origin.y = globalRect.maxY + 10 }
         if origin.y + size.height > screen.visibleFrame.maxY { origin.y = globalRect.minY + 10 }
@@ -246,7 +257,7 @@ final class RecordingOverlay {
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
         panel.isMovableByWindowBackground = true
-        panel.contentView = NSHostingView(rootView: StopPill(start: start, onStop: onStop))
+        panel.contentView = NSHostingView(rootView: StopPill(start: start, onStop: onStop, onCancel: onCancel))
         panel.orderFrontRegardless()
     }
 
@@ -269,6 +280,7 @@ private final class BorderView: NSView {
 private struct StopPill: View {
     let start: Date
     let onStop: () -> Void
+    let onCancel: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -284,6 +296,13 @@ private struct StopPill: View {
             .buttonStyle(.borderedProminent)
             .tint(.red)
             .controlSize(.small)
+            .help("Stop and save the recording")
+            Button(action: onCancel) {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Cancel — discard this recording")
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

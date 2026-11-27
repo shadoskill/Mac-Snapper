@@ -188,7 +188,7 @@ struct GridCell: View {
                     .onTapGesture(count: 2) { NSWorkspace.shared.open(item.fileURL) }
                     .onDrag { NSItemProvider(contentsOf: item.fileURL) ?? NSItemProvider() }
 
-                if hovering || store.uploading.contains(item.id) {
+                if hovering || store.uploading.contains(item.id) || store.processing.contains(item.id) {
                     ItemActions(item: item, compact: size == .small)
                         .padding(2)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
@@ -241,7 +241,7 @@ struct ItemActions: View {
                 Clipboard.copyFile(item)
                 store.flash("Copied to clipboard")
             }
-            if store.uploading.contains(item.id) {
+            if store.uploading.contains(item.id) || store.processing.contains(item.id) {
                 ProgressView().controlSize(.small).frame(width: side, height: side)
             } else if let url = item.uploadedURL {
                 iconButton("link", help: "Copy URL") {
@@ -279,6 +279,10 @@ extension View {
             Button(item.uploadedURL == nil ? "Upload & Copy URL" : "Upload Again") { store.upload(item) }
             if let url = item.uploadedURL { Button("Copy URL") { Clipboard.copyString(url) } }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.fileURL]) }
+            if item.kind == .video {
+                Divider()
+                VideoMenuItems(item: item)
+            }
             Divider()
             Button("Delete", role: .destructive) { store.delete(item) }
         }

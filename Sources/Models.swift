@@ -55,6 +55,8 @@ final class HistoryStore: ObservableObject {
 
     @Published private(set) var items: [CaptureItem] = []
     @Published var uploading: Set<UUID> = []
+    /// Videos currently being stripped / converted.
+    @Published var processing: Set<UUID> = []
     @Published var status: String?
     /// Bumped when a drive mounts/unmounts so rows re-check availability and reload thumbnails.
     @Published private(set) var volumeGeneration = 0
@@ -95,6 +97,12 @@ final class HistoryStore: ObservableObject {
 
     func add(_ item: CaptureItem) {
         items.insert(item, at: 0)
+        save()
+    }
+
+    /// Inserts `item` just above the entry with `id` (or at the top if it's gone).
+    func insert(_ item: CaptureItem, before id: UUID) {
+        items.insert(item, at: items.firstIndex { $0.id == id } ?? 0)
         save()
     }
 
